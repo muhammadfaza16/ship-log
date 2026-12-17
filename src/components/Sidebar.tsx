@@ -91,24 +91,20 @@ export function Sidebar({
   const nonEmptyKinds = kindItems.filter(([, , , count]) => count > 0);
   const showKinds = nonEmptyKinds.length > 1 || kindFilter !== 'all';
 
+  const activeCanvasLabel = CANVAS_SWATCHES.find((s) => s.id === canvas)?.label || 'Journal';
+  const modeLabel = appMode === 'cloud' ? 'Cloud' : appMode === 'browser' ? 'Local only' : 'Local';
+
   return (
     <aside className="sidebar" aria-label="Primary navigation">
       <div className="brand-row">
         <span className="brand-wordmark">Ship Log</span>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onToggleTheme}
-          title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-        >
-          {theme === 'light' ? <Moon size={16} strokeWidth={1.5} /> : <Sun size={16} strokeWidth={1.5} />}
-        </button>
+        <span className="brand-mode" title={appMode === 'cloud' ? 'Synced via Upstash Redis' : appMode === 'browser' ? 'Stored in this browser' : 'Connected to local folder scanner'}>
+          <span className={`brand-mode-dot ${appMode}`} aria-hidden="true" />
+          <span>{modeLabel}</span>
+        </span>
       </div>
 
-      <nav className="nav-group" aria-label="Status views">
-        <div className="nav-section-label">Status</div>
-
+      <nav className="nav-group nav-group-primary" aria-label="Overview">
         <button
           type="button"
           className={`nav-item ${statusFilter === 'all' && kindFilter === 'all' ? 'active' : ''}`}
@@ -119,12 +115,16 @@ export function Sidebar({
         >
           <span className="nav-item-left">
             <span className="nav-icon-box">
-              <Layers size={16} strokeWidth={1.5} />
+              <Layers size={15} strokeWidth={1.6} />
             </span>
             <span>All projects</span>
           </span>
-          <span className="nav-count">{stats.total}</span>
+          <span className={`nav-count ${stats.total === 0 ? 'zero' : ''}`}>{stats.total}</span>
         </button>
+      </nav>
+
+      <nav className="nav-group" aria-label="Status views">
+        <div className="nav-section-label">Status</div>
 
         {(
           [
@@ -146,7 +146,7 @@ export function Sidebar({
               </span>
               <span>{label}</span>
             </span>
-            <span className="nav-count">{count}</span>
+            <span className={`nav-count ${count === 0 ? 'zero' : ''}`}>{count}</span>
           </button>
         ))}
       </nav>
@@ -164,44 +164,133 @@ export function Sidebar({
             >
               <span className="nav-item-left">
                 <span className="nav-icon-box">
-                  <Icon size={16} strokeWidth={1.5} />
+                  <Icon size={15} strokeWidth={1.6} />
                 </span>
                 <span>{label}</span>
               </span>
-              <span className="nav-count">{count}</span>
+              <span className={`nav-count ${count === 0 ? 'zero' : ''}`}>{count}</span>
             </button>
           ))}
         </nav>
       )}
 
       <div className="sidebar-footer">
-        <div className="sync-meta">
-          {appMode === 'cloud' ? (
-            <>
-              <span className="sync-path">Cloud sync</span>
-              <span>Upstash Redis</span>
-            </>
-          ) : appMode === 'browser' ? (
-            <>
-              <span className="sync-path">Browser storage</span>
-              <span>Saved on this device only</span>
-            </>
+        <div className="sidebar-utils" aria-label="Workspace actions">
+          {appMode !== 'browser' && (
+            <button
+              type="button"
+              className="nav-item nav-item-util"
+              onClick={onRescan}
+              disabled={rescanning}
+            >
+              <span className="nav-item-left">
+                <span className="nav-icon-box">
+                  <RefreshCw size={14} strokeWidth={1.6} className={rescanning ? 'spin' : ''} />
+                </span>
+                <span>
+                  {rescanning
+                    ? appMode === 'cloud'
+                      ? 'Syncing'
+                      : 'Scanning'
+                    : appMode === 'cloud'
+                    ? 'Sync'
+                    : 'Rescan'}
+                </span>
+              </span>
+              <span className="kbd">R</span>
+            </button>
+          )}
+
+          {appMode === 'server' ? (
+            <button type="button" className="nav-item nav-item-util" onClick={onOpenFolders}>
+              <span className="nav-item-left">
+                <span className="nav-icon-box">
+                  <FolderCog size={14} strokeWidth={1.6} />
+                </span>
+                <span>Folders</span>
+              </span>
+            </button>
           ) : (
             <>
-              <span className="sync-path" title={state.scanRoots[0] || ''}>
-                {shortenPath(state.scanRoots[0] || 'scratch')}
-                {state.scanRoots.length > 1 ? ` +${state.scanRoots.length - 1}` : ''}
-              </span>
-              <span>Synced {formatRelativeTime(state.lastScannedAt)}</span>
+              <button
+                type="button"
+                className="nav-item nav-item-util"
+                onClick={() => importRef.current?.click()}
+              >
+                <span className="nav-item-left">
+                  <span className="nav-icon-box">
+                    <Upload size={14} strokeWidth={1.6} />
+                  </span>
+                  <span>Import JSON</span>
+                </span>
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) onImport(file);
+                }}
+              />
             </>
+          )}
+
+          <button type="button" className="nav-item nav-item-util" onClick={onExport}>
+            <span className="nav-item-left">
+              <span className="nav-icon-box">
+                <Download size={14} strokeWidth={1.6} />
+              </span>
+              <span>Export JSON</span>
+            </span>
+          </button>
+
+          {showLock && (
+            <button type="button" className="nav-item nav-item-util" onClick={onLock}>
+              <span className="nav-item-left">
+                <span className="nav-icon-box">
+                  <Lock size={14} strokeWidth={1.6} />
+                </span>
+                <span>Lock</span>
+              </span>
+            </button>
           )}
         </div>
 
-        <div className="canvas-row">
-          <span className="canvas-label">
-            {CANVAS_SWATCHES.find((s) => s.id === canvas)?.label || 'Journal'}
-          </span>
-          <div className="canvas-swatches" role="radiogroup" aria-label="Theme">
+        <div className="sidebar-appearance">
+          <div className="appearance-head">
+            <span className="canvas-label">{activeCanvasLabel}</span>
+            <div className="theme-segmented" role="group" aria-label="Color mode">
+              <button
+                type="button"
+                className={`theme-seg-btn ${theme === 'light' ? 'active' : ''}`}
+                title="Light mode"
+                aria-label="Light mode"
+                aria-pressed={theme === 'light'}
+                onClick={() => {
+                  if (theme !== 'light') onToggleTheme();
+                }}
+              >
+                <Sun size={13} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                className={`theme-seg-btn ${theme === 'dark' ? 'active' : ''}`}
+                title="Dark mode"
+                aria-label="Dark mode"
+                aria-pressed={theme === 'dark'}
+                onClick={() => {
+                  if (theme !== 'dark') onToggleTheme();
+                }}
+              >
+                <Moon size={13} strokeWidth={1.7} />
+              </button>
+            </div>
+          </div>
+
+          <div className="canvas-swatches" role="radiogroup" aria-label="Theme palette">
             {CANVAS_SWATCHES.map((item) => (
               <button
                 key={item.id}
@@ -226,63 +315,19 @@ export function Sidebar({
           </div>
         </div>
 
-        {appMode !== 'browser' && (
-          <button type="button" className="nav-item" onClick={onRescan} disabled={rescanning}>
-            <span className="nav-item-left">
-              <span className="nav-icon-box">
-                <RefreshCw size={16} strokeWidth={1.5} />
-              </span>
-              <span>
-                {rescanning
-                  ? appMode === 'cloud'
-                    ? 'Syncing'
-                    : 'Scanning'
-                  : appMode === 'cloud'
-                  ? 'Sync'
-                  : 'Rescan'}
-              </span>
-            </span>
-            <span className="kbd">R</span>
-          </button>
-        )}
-
-        <div className="sidebar-actions">
-          {appMode !== 'server' ? (
-            <>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ flex: 1, justifyContent: 'flex-start' }}
-                onClick={() => importRef.current?.click()}
-              >
-                <Upload size={16} strokeWidth={1.5} />
-                <span>Import JSON</span>
-              </button>
-              <input
-                ref={importRef}
-                type="file"
-                accept="application/json,.json"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) onImport(file);
-                }}
-              />
-            </>
+        <div className="sync-meta">
+          {appMode === 'cloud' ? (
+            <span className="sync-sub">Upstash Redis · Synced</span>
+          ) : appMode === 'browser' ? (
+            <span className="sync-sub">Saved on this device only</span>
           ) : (
-            <button type="button" className="icon-btn" style={{ flex: 1, justifyContent: 'flex-start' }} onClick={onOpenFolders}>
-              <FolderCog size={16} strokeWidth={1.5} />
-              <span>Folders</span>
-            </button>
-          )}
-          <button type="button" className="icon-btn" onClick={onExport} title="Export JSON" aria-label="Export JSON">
-            <Download size={16} strokeWidth={1.5} />
-          </button>
-          {showLock && (
-            <button type="button" className="icon-btn" onClick={onLock} title="Lock" aria-label="Lock">
-              <Lock size={15} strokeWidth={1.5} />
-            </button>
+            <>
+              <span className="sync-path" title={state.scanRoots[0] || ''}>
+                {shortenPath(state.scanRoots[0] || 'scratch')}
+                {state.scanRoots.length > 1 ? ` +${state.scanRoots.length - 1}` : ''}
+              </span>
+              <span className="sync-sub">Synced {formatRelativeTime(state.lastScannedAt)}</span>
+            </>
           )}
         </div>
       </div>
