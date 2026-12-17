@@ -332,6 +332,7 @@ export function App() {
         previewUrl: await inlinePreviewUrl(project.previewUrl),
       }))
     );
+    const withPreviews = exported.filter((p) => p.previewUrl.startsWith('data:image/')).length;
     const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -339,7 +340,11 @@ export function App() {
     a.download = `ship-log-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported JSON');
+    showToast(
+      withPreviews > 0
+        ? `Exported ${exported.length} projects (${withPreviews} previews)`
+        : `Exported ${exported.length} projects`
+    );
   }
 
   async function handleImport(file: File) {
