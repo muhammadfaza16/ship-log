@@ -1,0 +1,6 @@
+node_modules
+dist
+*.tsbuildinfo
+.env
+# Personal ledger data and screenshots stay local
+data/
