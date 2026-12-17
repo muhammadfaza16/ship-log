@@ -1,4 +1,13 @@
 import type { LedgerState, NewProjectInput, Project } from './types';
+import { browserApi } from './browserStore';
+
+// 'server' = local Node API is reachable (full features).
+// 'browser' = static hosting (e.g. Vercel), data lives in localStorage.
+let mode: 'unknown' | 'server' | 'browser' = 'unknown';
+
+export function isBrowserMode() {
+  return mode === 'browser';
+}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -12,7 +21,18 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export const api = {
+async function detectMode(): Promise<void> {
+  if (mode !== 'unknown') return;
+  try {
+    const res = await fetch('/api/state', { headers: { Accept: 'application/json' } });
+    const type = res.headers.get('content-type') || '';
+    mode = res.ok && type.includes('application/json') ? 'server' : 'browser';
+  } catch {
+    mode = 'browser';
+  }
+}
+
+const serverApi = {
   getState: () => request<LedgerState>('/api/state'),
 
   rescan: () => request<LedgerState>('/api/rescan', { method: 'POST' }),
@@ -74,3 +94,25 @@ export const api = {
       method: 'DELETE',
     }),
 };
+
+type Api = typeof serverApi & { importProjects: (raw: unknown) => Promise<LedgerState> };
+
+function pick(): Api {
+  if (mode === 'browser') return browserApi as unknown as Api;
+  return {
+    ...serverApi,
+    importProjects: async () => {
+      throw new Error('Import is only available in browser mode');
+    },
+  };
+}
+
+export const api: Api = new Proxy({} as Api, {
+  get(_target, key: keyof Api) {
+    return async (...args: unknown[]) => {
+      await detectMode();
+      const fn = pick()[key] as (...a: unknown[]) => Promise<unknown>;
+      return fn(...args);
+    };
+  },
+});

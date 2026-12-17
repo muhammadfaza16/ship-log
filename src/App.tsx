@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
-import { api } from './api';
+import { api, isBrowserMode } from './api';
 import type { LedgerState, NewProjectInput, Project } from './types';
 import { KIND_LABELS, KIND_PLURALS, nextStatus, STATUS_LABELS, STATUS_ORDER } from './utils';
 import { Sidebar, type CanvasPalette, type KindFilter, type StatusFilter } from './components/Sidebar';
@@ -31,6 +31,7 @@ export function App() {
   const [rescanning, setRescanning] = useState(false);
   const [capturingId, setCapturingId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
+  const [browserMode, setBrowserMode] = useState(false);
 
   const [viewMode, setViewMode] = useState<'cards' | 'list'>(() => {
     const saved = localStorage.getItem('ship-log-view');
@@ -76,6 +77,7 @@ export function App() {
   const loadState = useCallback(async () => {
     try {
       const next = await api.getState();
+      setBrowserMode(isBrowserMode());
       setState(next);
       setError('');
     } catch (err) {
@@ -116,6 +118,7 @@ export function App() {
   }, [state, selectedId]);
 
   const handleRescan = useCallback(async () => {
+    if (isBrowserMode()) return;
     setRescanning(true);
     try {
       const next = await api.rescan();
@@ -283,6 +286,17 @@ export function App() {
     showToast('Exported JSON');
   }
 
+  async function handleImport(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const next = await api.importProjects(parsed);
+      setState(next);
+      showToast(`Imported ${next.projects.length} projects`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Import failed');
+    }
+  }
+
   const pageTitle = useMemo(() => {
     if (statusFilter !== 'all' && kindFilter !== 'all') {
       return `${STATUS_LABELS[statusFilter]} · ${KIND_LABELS[kindFilter]}`;
@@ -320,6 +334,7 @@ export function App() {
         kindFilter={kindFilter}
         theme={theme}
         canvas={canvas}
+        browserMode={browserMode}
         rescanning={rescanning}
         onSelectStatus={setStatusFilter}
         onSelectKind={setKindFilter}
@@ -328,6 +343,7 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         onSelectCanvas={setCanvas}
         onExport={handleExport}
+        onImport={handleImport}
       />
 
       <main className="main-area">
@@ -421,6 +437,7 @@ export function App() {
             projects={filteredProjects}
             selectedId={selectedId}
             capturingId={capturingId}
+            browserMode={browserMode}
             onSelect={(project) => {
               setSelectedId(project.id);
               setDrawerOpen(true);
@@ -449,6 +466,7 @@ export function App() {
         <InspectorDrawer
           project={selectedProject}
           capturing={capturingId === selectedProject.id}
+          browserMode={browserMode}
           onClose={() => setDrawerOpen(false)}
           onSave={handleSaveProject}
           onRemove={handleRemoveProject}

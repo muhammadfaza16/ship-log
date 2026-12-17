@@ -15,6 +15,7 @@ interface ProjectCardsProps {
   projects: Project[];
   selectedId: string | null;
   capturingId: string | null;
+  browserMode: boolean;
   onSelect: (project: Project) => void;
   onCycleStatus: (project: Project) => void;
   onQuickSetUrl: (project: Project, url: string) => Promise<void>;
@@ -99,6 +100,7 @@ export function ProjectCards({
   projects,
   selectedId,
   capturingId,
+  browserMode,
   onSelect,
   onCycleStatus,
   onQuickSetUrl,
@@ -132,7 +134,7 @@ export function ProjectCards({
         const isSelected = project.id === selectedId;
         const isEditingUrl = editingUrlId === project.id;
         const isCapturing = capturingId === project.id;
-        const canCapture = Boolean(
+        const canCapture = !browserMode && Boolean(
           project.liveUrl ||
             (project.path &&
               (project.entryFiles.some((f) => /\.(html|pdf)$/i.test(f)) || project.kind === 'app'))

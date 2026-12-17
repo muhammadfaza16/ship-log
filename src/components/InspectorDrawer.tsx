@@ -26,6 +26,7 @@ import {
 interface InspectorDrawerProps {
   project: Project;
   capturing: boolean;
+  browserMode: boolean;
   onClose: () => void;
   onSave: (id: string, patch: Partial<Project>) => Promise<void>;
   onRemove: (project: Project) => Promise<void>;
@@ -39,6 +40,7 @@ interface InspectorDrawerProps {
 export function InspectorDrawer({
   project,
   capturing,
+  browserMode,
   onClose,
   onSave,
   onRemove,
@@ -154,15 +156,17 @@ export function InspectorDrawer({
               <div className="drawer-preview-empty">No preview image</div>
             )}
             <div className="drawer-preview-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={capturing}
-                onClick={() => onCapturePreview(project)}
-              >
-                <Camera size={15} strokeWidth={1.5} />
-                <span>{capturing ? 'Capturing' : 'Capture'}</span>
-              </button>
+              {!browserMode && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={capturing}
+                  onClick={() => onCapturePreview(project)}
+                >
+                  <Camera size={15} strokeWidth={1.5} />
+                  <span>{capturing ? 'Capturing' : 'Capture'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-secondary"

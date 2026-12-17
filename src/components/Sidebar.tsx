@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   AppWindow,
   BookOpen,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Sun,
   Terminal,
+  Upload,
 } from 'lucide-react';
 import type { LedgerState, ProjectKind, ProjectStatus } from '../types';
 import { formatRelativeTime, shortenPath } from '../utils';
@@ -39,6 +41,7 @@ interface SidebarProps {
   kindFilter: KindFilter;
   theme: 'light' | 'dark';
   canvas: CanvasPalette;
+  browserMode: boolean;
   rescanning: boolean;
   onSelectStatus: (status: StatusFilter) => void;
   onSelectKind: (kind: KindFilter) => void;
@@ -47,6 +50,7 @@ interface SidebarProps {
   onToggleTheme: () => void;
   onSelectCanvas: (canvas: CanvasPalette) => void;
   onExport: () => void;
+  onImport: (file: File) => void;
 }
 
 export function Sidebar({
@@ -55,6 +59,7 @@ export function Sidebar({
   kindFilter,
   theme,
   canvas,
+  browserMode,
   rescanning,
   onSelectStatus,
   onSelectKind,
@@ -63,7 +68,9 @@ export function Sidebar({
   onToggleTheme,
   onSelectCanvas,
   onExport,
+  onImport,
 }: SidebarProps) {
+  const importRef = useRef<HTMLInputElement>(null);
   const { stats, projects } = state;
 
   const kindItems: [ProjectKind, string, typeof AppWindow, number][] = [
@@ -163,11 +170,20 @@ export function Sidebar({
 
       <div className="sidebar-footer">
         <div className="sync-meta">
-          <span className="sync-path" title={state.scanRoots[0] || ''}>
-            {shortenPath(state.scanRoots[0] || 'scratch')}
-            {state.scanRoots.length > 1 ? ` +${state.scanRoots.length - 1}` : ''}
-          </span>
-          <span>Synced {formatRelativeTime(state.lastScannedAt)}</span>
+          {browserMode ? (
+            <>
+              <span className="sync-path">Browser storage</span>
+              <span>Saved on this device only</span>
+            </>
+          ) : (
+            <>
+              <span className="sync-path" title={state.scanRoots[0] || ''}>
+                {shortenPath(state.scanRoots[0] || 'scratch')}
+                {state.scanRoots.length > 1 ? ` +${state.scanRoots.length - 1}` : ''}
+              </span>
+              <span>Synced {formatRelativeTime(state.lastScannedAt)}</span>
+            </>
+          )}
         </div>
 
         <div className="canvas-row">
@@ -199,21 +215,48 @@ export function Sidebar({
           </div>
         </div>
 
-        <button type="button" className="nav-item" onClick={onRescan} disabled={rescanning}>
-          <span className="nav-item-left">
-            <span className="nav-icon-box">
-              <RefreshCw size={16} strokeWidth={1.5} />
+        {!browserMode && (
+          <button type="button" className="nav-item" onClick={onRescan} disabled={rescanning}>
+            <span className="nav-item-left">
+              <span className="nav-icon-box">
+                <RefreshCw size={16} strokeWidth={1.5} />
+              </span>
+              <span>{rescanning ? 'Scanning' : 'Rescan'}</span>
             </span>
-            <span>{rescanning ? 'Scanning' : 'Rescan'}</span>
-          </span>
-          <span className="kbd">R</span>
-        </button>
+            <span className="kbd">R</span>
+          </button>
+        )}
 
         <div className="sidebar-actions">
-          <button type="button" className="icon-btn" style={{ flex: 1, justifyContent: 'flex-start' }} onClick={onOpenFolders}>
-            <FolderCog size={16} strokeWidth={1.5} />
-            <span>Folders</span>
-          </button>
+          {browserMode ? (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ flex: 1, justifyContent: 'flex-start' }}
+                onClick={() => importRef.current?.click()}
+              >
+                <Upload size={16} strokeWidth={1.5} />
+                <span>Import JSON</span>
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) onImport(file);
+                }}
+              />
+            </>
+          ) : (
+            <button type="button" className="icon-btn" style={{ flex: 1, justifyContent: 'flex-start' }} onClick={onOpenFolders}>
+              <FolderCog size={16} strokeWidth={1.5} />
+              <span>Folders</span>
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onExport} title="Export JSON" aria-label="Export JSON">
             <Download size={16} strokeWidth={1.5} />
           </button>
