@@ -338,8 +338,10 @@ export function App() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `ship-log-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     showToast(
       withPreviews > 0
         ? `Exported ${exported.length} projects (${withPreviews} previews)`
