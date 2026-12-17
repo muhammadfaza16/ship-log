@@ -6,6 +6,7 @@ import {
   FileText,
   FolderCog,
   Layers,
+  Lock,
   Moon,
   Palette,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   Terminal,
   Upload,
 } from 'lucide-react';
+import type { AppMode } from '../api';
 import type { LedgerState, ProjectKind, ProjectStatus } from '../types';
 import { formatRelativeTime, shortenPath } from '../utils';
 
@@ -41,7 +43,8 @@ interface SidebarProps {
   kindFilter: KindFilter;
   theme: 'light' | 'dark';
   canvas: CanvasPalette;
-  browserMode: boolean;
+  appMode: AppMode;
+  showLock: boolean;
   rescanning: boolean;
   onSelectStatus: (status: StatusFilter) => void;
   onSelectKind: (kind: KindFilter) => void;
@@ -51,6 +54,7 @@ interface SidebarProps {
   onSelectCanvas: (canvas: CanvasPalette) => void;
   onExport: () => void;
   onImport: (file: File) => void;
+  onLock: () => void;
 }
 
 export function Sidebar({
@@ -59,7 +63,8 @@ export function Sidebar({
   kindFilter,
   theme,
   canvas,
-  browserMode,
+  appMode,
+  showLock,
   rescanning,
   onSelectStatus,
   onSelectKind,
@@ -69,6 +74,7 @@ export function Sidebar({
   onSelectCanvas,
   onExport,
   onImport,
+  onLock,
 }: SidebarProps) {
   const importRef = useRef<HTMLInputElement>(null);
   const { stats, projects } = state;
@@ -170,7 +176,12 @@ export function Sidebar({
 
       <div className="sidebar-footer">
         <div className="sync-meta">
-          {browserMode ? (
+          {appMode === 'cloud' ? (
+            <>
+              <span className="sync-path">Cloud sync</span>
+              <span>Upstash Redis</span>
+            </>
+          ) : appMode === 'browser' ? (
             <>
               <span className="sync-path">Browser storage</span>
               <span>Saved on this device only</span>
@@ -215,20 +226,28 @@ export function Sidebar({
           </div>
         </div>
 
-        {!browserMode && (
+        {appMode !== 'browser' && (
           <button type="button" className="nav-item" onClick={onRescan} disabled={rescanning}>
             <span className="nav-item-left">
               <span className="nav-icon-box">
                 <RefreshCw size={16} strokeWidth={1.5} />
               </span>
-              <span>{rescanning ? 'Scanning' : 'Rescan'}</span>
+              <span>
+                {rescanning
+                  ? appMode === 'cloud'
+                    ? 'Syncing'
+                    : 'Scanning'
+                  : appMode === 'cloud'
+                  ? 'Sync'
+                  : 'Rescan'}
+              </span>
             </span>
             <span className="kbd">R</span>
           </button>
         )}
 
         <div className="sidebar-actions">
-          {browserMode ? (
+          {appMode !== 'server' ? (
             <>
               <button
                 type="button"
@@ -260,6 +279,11 @@ export function Sidebar({
           <button type="button" className="icon-btn" onClick={onExport} title="Export JSON" aria-label="Export JSON">
             <Download size={16} strokeWidth={1.5} />
           </button>
+          {showLock && (
+            <button type="button" className="icon-btn" onClick={onLock} title="Lock" aria-label="Lock">
+              <Lock size={15} strokeWidth={1.5} />
+            </button>
+          )}
         </div>
       </div>
     </aside>

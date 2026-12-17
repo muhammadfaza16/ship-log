@@ -1845,6 +1845,50 @@ a:focus-visible {
   animation: rise-in 180ms var(--ease);
 }
 
+/* Passcode Gate (Cloud mode) */
+.gate-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: var(--bg);
+}
+
+.gate-card {
+  width: 340px;
+  max-width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  padding: 24px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gate-icon {
+  color: var(--text-muted);
+  display: inline-flex;
+}
+
+.gate-error {
+  font-size: 12px;
+  color: var(--negative);
+}
+
+.gate-submit {
+  width: 100%;
+  justify-content: center;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

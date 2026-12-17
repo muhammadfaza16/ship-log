@@ -1,20 +1,67 @@
 import type { LedgerState, NewProjectInput, Project } from './types';
 import { browserApi } from './browserStore';
 
-// 'server' = local Node API is reachable (full features).
-// 'browser' = static hosting (e.g. Vercel), data lives in localStorage.
-let mode: 'unknown' | 'server' | 'browser' = 'unknown';
+export type AppMode = 'server' | 'cloud' | 'browser';
 
-export function isBrowserMode() {
-  return mode === 'browser';
+const PASSCODE_KEY = 'ship-log-passcode';
+
+let mode: 'unknown' | AppMode = 'unknown';
+let passcodeRequired = false;
+
+export class PasscodeRequiredError extends Error {
+  constructor(message = 'Passcode required') {
+    super(message);
+    this.name = 'PasscodeRequiredError';
+  }
+}
+
+export function getAppMode(): AppMode {
+  return mode === 'unknown' ? 'browser' : mode;
+}
+
+export function cloudRequiresPasscode(): boolean {
+  return mode === 'cloud' && passcodeRequired;
+}
+
+export function getSavedPasscode(): string {
+  return localStorage.getItem(PASSCODE_KEY) || '';
+}
+
+export function setSavedPasscode(code: string) {
+  localStorage.setItem(PASSCODE_KEY, code.trim());
+}
+
+export function clearSavedPasscode() {
+  localStorage.removeItem(PASSCODE_KEY);
+}
+
+function compressImage(dataUrl: string, maxWidth = 960): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Image processing failed'));
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.76));
+    };
+    img.onerror = () => reject(new Error('Unsupported image'));
+    img.src = dataUrl;
+  });
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    throw new PasscodeRequiredError((data as { error?: string }).error || 'Invalid passcode');
+  }
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   }
@@ -23,14 +70,86 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 async function detectMode(): Promise<void> {
   if (mode !== 'unknown') return;
+
   try {
     const res = await fetch('/api/state', { headers: { Accept: 'application/json' } });
     const type = res.headers.get('content-type') || '';
-    mode = res.ok && type.includes('application/json') ? 'server' : 'browser';
+    if (res.ok && type.includes('application/json')) {
+      mode = 'server';
+      return;
+    }
   } catch {
-    mode = 'browser';
+    // not running local Node server
   }
+
+  try {
+    const res = await fetch('/api/cloud?ping=1', { headers: { Accept: 'application/json' } });
+    const type = res.headers.get('content-type') || '';
+    if (res.ok && type.includes('application/json')) {
+      const info = (await res.json()) as { configured?: boolean; requiresPasscode?: boolean };
+      if (info.configured) {
+        mode = 'cloud';
+        passcodeRequired = Boolean(info.requiresPasscode);
+        return;
+      }
+    }
+  } catch {
+    // cloud API not configured
+  }
+
+  mode = 'browser';
 }
+
+function cloudHeaders(): Record<string, string> {
+  const code = getSavedPasscode();
+  return code ? { 'X-Ship-Log-Passcode': code } : {};
+}
+
+async function cloudPost<T>(payload: Record<string, unknown>): Promise<T> {
+  return request<T>('/api/cloud', {
+    method: 'POST',
+    headers: cloudHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
+const notAvailable = async (): Promise<never> => {
+  throw new Error('Only available when running locally');
+};
+
+const cloudApi = {
+  getState: async () => {
+    if (passcodeRequired && !getSavedPasscode()) {
+      throw new PasscodeRequiredError('Enter passcode');
+    }
+    return request<LedgerState>('/api/cloud', { headers: cloudHeaders() });
+  },
+
+  rescan: () => request<LedgerState>('/api/cloud', { headers: cloudHeaders() }),
+
+  createProject: (input: NewProjectInput) =>
+    cloudPost<{ project: Project; state: LedgerState }>({ action: 'create', input }),
+
+  updateProject: (id: string, patch: Partial<Project>) =>
+    cloudPost<LedgerState>({ action: 'update', id, patch }),
+
+  removeProject: (id: string) => cloudPost<LedgerState>({ action: 'delete', id }),
+
+  uploadPreview: async (id: string, dataUrl: string) => {
+    const compressed = await compressImage(dataUrl);
+    return cloudPost<LedgerState>({ action: 'uploadPreview', id, dataUrl: compressed });
+  },
+
+  deletePreview: (id: string) => cloudPost<LedgerState>({ action: 'deletePreview', id }),
+
+  importProjects: (raw: unknown) => cloudPost<LedgerState>({ action: 'import', projects: raw }),
+
+  capturePreview: notAvailable,
+  restoreHidden: notAvailable,
+  addRoot: notAvailable,
+  removeRoot: notAvailable,
+  openPath: notAvailable,
+};
 
 const serverApi = {
   getState: () => request<LedgerState>('/api/state'),
@@ -93,18 +212,18 @@ const serverApi = {
     request<LedgerState>(`/api/projects/${encodeURIComponent(id)}/preview`, {
       method: 'DELETE',
     }),
+
+  importProjects: async (_raw: unknown): Promise<LedgerState> => {
+    throw new Error('Import is used in cloud or browser mode');
+  },
 };
 
-type Api = typeof serverApi & { importProjects: (raw: unknown) => Promise<LedgerState> };
+type Api = typeof serverApi;
 
 function pick(): Api {
+  if (mode === 'cloud') return cloudApi as unknown as Api;
   if (mode === 'browser') return browserApi as unknown as Api;
-  return {
-    ...serverApi,
-    importProjects: async () => {
-      throw new Error('Import is only available in browser mode');
-    },
-  };
+  return serverApi;
 }
 
 export const api: Api = new Proxy({} as Api, {

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
-import { api, isBrowserMode } from './api';
+import {
+  api,
+  clearSavedPasscode,
+  cloudRequiresPasscode,
+  getAppMode,
+  PasscodeRequiredError,
+  setSavedPasscode,
+  type AppMode,
+} from './api';
 import type { LedgerState, NewProjectInput, Project } from './types';
 import { KIND_LABELS, KIND_PLURALS, nextStatus, STATUS_LABELS, STATUS_ORDER } from './utils';
 import { Sidebar, type CanvasPalette, type KindFilter, type StatusFilter } from './components/Sidebar';
@@ -10,6 +18,7 @@ import { ProjectTable, type SortKey } from './components/ProjectTable';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { NewProjectModal } from './components/NewProjectModal';
 import { FoldersModal } from './components/FoldersModal';
+import { PasscodeGate } from './components/PasscodeGate';
 
 const SORT_OPTIONS: [SortKey, string][] = [
   ['updated', 'Recent'],
@@ -31,7 +40,10 @@ export function App() {
   const [rescanning, setRescanning] = useState(false);
   const [capturingId, setCapturingId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
-  const [browserMode, setBrowserMode] = useState(false);
+  const [appMode, setAppMode] = useState<AppMode>('server');
+  const [locked, setLocked] = useState(false);
+  const [passcodeError, setPasscodeError] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
 
   const [viewMode, setViewMode] = useState<'cards' | 'list'>(() => {
     const saved = localStorage.getItem('ship-log-view');
@@ -77,11 +89,19 @@ export function App() {
   const loadState = useCallback(async () => {
     try {
       const next = await api.getState();
-      setBrowserMode(isBrowserMode());
+      setAppMode(getAppMode());
       setState(next);
+      setLocked(false);
+      setPasscodeError('');
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to connect to local server');
+      setAppMode(getAppMode());
+      if (err instanceof PasscodeRequiredError) {
+        setLocked(true);
+        setError('');
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to connect');
+      }
     }
   }, []);
 
@@ -118,18 +138,48 @@ export function App() {
   }, [state, selectedId]);
 
   const handleRescan = useCallback(async () => {
-    if (isBrowserMode()) return;
+    if (getAppMode() === 'browser') return;
     setRescanning(true);
     try {
       const next = await api.rescan();
       setState(next);
-      showToast(`Scanned ${next.projects.length} projects`);
-    } catch {
-      showToast('Scan failed');
+      showToast(getAppMode() === 'cloud' ? 'Synced' : `Scanned ${next.projects.length} projects`);
+    } catch (err) {
+      if (err instanceof PasscodeRequiredError) {
+        clearSavedPasscode();
+        setLocked(true);
+      } else {
+        showToast(getAppMode() === 'cloud' ? 'Sync failed' : 'Scan failed');
+      }
     } finally {
       setRescanning(false);
     }
   }, [showToast]);
+
+  async function handleUnlock(passcode: string) {
+    setUnlocking(true);
+    setPasscodeError('');
+    setSavedPasscode(passcode);
+    try {
+      const next = await api.getState();
+      setAppMode(getAppMode());
+      setState(next);
+      setLocked(false);
+    } catch (err) {
+      clearSavedPasscode();
+      setPasscodeError(err instanceof PasscodeRequiredError ? 'Wrong passcode' : 'Unlock failed');
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  function handleLock() {
+    clearSavedPasscode();
+    setState(null);
+    setDrawerOpen(false);
+    setLocked(true);
+    setPasscodeError('');
+  }
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -306,6 +356,10 @@ export function App() {
     return 'All projects';
   }, [statusFilter, kindFilter]);
 
+  if (locked) {
+    return <PasscodeGate error={passcodeError} busy={unlocking} onUnlock={handleUnlock} />;
+  }
+
   if (error) {
     return (
       <div className="empty-state" style={{ marginTop: 80 }}>
@@ -334,7 +388,8 @@ export function App() {
         kindFilter={kindFilter}
         theme={theme}
         canvas={canvas}
-        browserMode={browserMode}
+        appMode={appMode}
+        showLock={cloudRequiresPasscode()}
         rescanning={rescanning}
         onSelectStatus={setStatusFilter}
         onSelectKind={setKindFilter}
@@ -344,6 +399,7 @@ export function App() {
         onSelectCanvas={setCanvas}
         onExport={handleExport}
         onImport={handleImport}
+        onLock={handleLock}
       />
 
       <main className="main-area">
@@ -437,7 +493,7 @@ export function App() {
             projects={filteredProjects}
             selectedId={selectedId}
             capturingId={capturingId}
-            browserMode={browserMode}
+            browserMode={appMode !== 'server'}
             onSelect={(project) => {
               setSelectedId(project.id);
               setDrawerOpen(true);
@@ -466,7 +522,7 @@ export function App() {
         <InspectorDrawer
           project={selectedProject}
           capturing={capturingId === selectedProject.id}
-          browserMode={browserMode}
+          browserMode={appMode !== 'server'}
           onClose={() => setDrawerOpen(false)}
           onSave={handleSaveProject}
           onRemove={handleRemoveProject}
