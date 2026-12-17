@@ -106,3 +106,55 @@ export function formatDisplayUrl(raw: string): string {
   }
 }
 
+export function compressImage(dataUrl: string, maxWidth = 960, quality = 0.76): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Image processing failed'));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => reject(new Error('Unsupported image'));
+    img.src = dataUrl;
+  });
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Could not read image'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+// Convert relative/local preview URLs into compact JPEG data URLs so exported JSON is portable.
+export async function inlinePreviewUrl(previewUrl: string): Promise<string> {
+  if (!previewUrl) return '';
+  if (previewUrl.startsWith('data:image/')) {
+    if (previewUrl.length <= 650_000) return previewUrl;
+    try {
+      return await compressImage(previewUrl, 960, 0.72);
+    } catch {
+      return '';
+    }
+  }
+  try {
+    const res = await fetch(previewUrl);
+    if (!res.ok) return '';
+    const blob = await res.blob();
+    const rawDataUrl = await blobToDataUrl(blob);
+    if (!rawDataUrl.startsWith('data:image/')) return '';
+    return await compressImage(rawDataUrl, 960, 0.76);
+  } catch {
+    return '';
+  }
+}
+

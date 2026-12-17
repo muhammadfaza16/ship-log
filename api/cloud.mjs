@@ -75,7 +75,9 @@ function parseStack(raw) {
 function normalizeProject(raw) {
   const now = new Date().toISOString();
   const preview =
-    typeof raw.previewUrl === 'string' && raw.previewUrl.startsWith('data:image/')
+    typeof raw.previewUrl === 'string' &&
+    raw.previewUrl.startsWith('data:image/') &&
+    raw.previewUrl.length <= 750_000
       ? raw.previewUrl
       : '';
   return {
@@ -297,6 +299,10 @@ export default async function handler(req, res) {
         for (const item of incoming) {
           if (item && typeof item === 'object') {
             const norm = normalizeProject(item);
+            const existing = byId.get(norm.id);
+            if (!norm.previewUrl && existing?.previewUrl) {
+              norm.previewUrl = existing.previewUrl;
+            }
             byId.set(norm.id, norm);
           }
         }

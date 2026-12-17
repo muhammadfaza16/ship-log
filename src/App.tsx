@@ -10,7 +10,7 @@ import {
   type AppMode,
 } from './api';
 import type { LedgerState, NewProjectInput, Project } from './types';
-import { KIND_LABELS, KIND_PLURALS, nextStatus, STATUS_LABELS, STATUS_ORDER } from './utils';
+import { inlinePreviewUrl, KIND_LABELS, KIND_PLURALS, nextStatus, STATUS_LABELS, STATUS_ORDER } from './utils';
 import { Sidebar, type CanvasPalette, type KindFilter, type StatusFilter } from './components/Sidebar';
 import { LedgerPulse } from './components/LedgerPulse';
 import { ProjectCards } from './components/ProjectCards';
@@ -324,9 +324,15 @@ export function App() {
     }
   }
 
-  function handleExport() {
+  async function handleExport() {
     if (!state) return;
-    const blob = new Blob([JSON.stringify(state.projects, null, 2)], { type: 'application/json' });
+    const exported = await Promise.all(
+      state.projects.map(async (project) => ({
+        ...project,
+        previewUrl: await inlinePreviewUrl(project.previewUrl),
+      }))
+    );
+    const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

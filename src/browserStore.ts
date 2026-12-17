@@ -1,4 +1,5 @@
 import type { CadencePoint, LedgerState, NewProjectInput, Project, ProjectKind, ProjectStatus } from './types';
+import { compressImage } from './utils';
 
 // Browser-only ledger used when the local Node server is not available (e.g. static Vercel deploy).
 const STORAGE_KEY = 'ship-log-browser-ledger';
@@ -119,25 +120,6 @@ function normalizeProject(raw: Partial<Project> & Record<string, unknown>): Proj
   };
 }
 
-// Downscale uploaded images so several previews fit inside the ~5 MB localStorage budget.
-function compressImage(dataUrl: string, maxWidth = 960): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, maxWidth / img.width);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return reject(new Error('Image processing failed'));
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.78));
-    };
-    img.onerror = () => reject(new Error('Unsupported image'));
-    img.src = dataUrl;
-  });
-}
-
 const notAvailable = async (): Promise<never> => {
   throw new Error('Only available when running locally');
 };
@@ -186,6 +168,10 @@ export const browserApi = {
     for (const item of raw) {
       if (item && typeof item === 'object') {
         const project = normalizeProject(item as Partial<Project> & Record<string, unknown>);
+        const prev = byId.get(project.id);
+        if (!project.previewUrl && prev?.previewUrl) {
+          project.previewUrl = prev.previewUrl;
+        }
         byId.set(project.id, project);
       }
     }
